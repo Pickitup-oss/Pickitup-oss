@@ -1,0 +1,63 @@
+name: Refresh public engineering record
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 13 * * 1'
+  push:
+    paths:
+      - '.github/workflows/public-record.yml'
+permissions:
+  contents: write
+concurrency:
+  group: public-profile-record
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.repository == 'Pickitup-oss/Pickitup-oss'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Refresh public repository count
+        env:
+          PROFILE_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, datetime, json, os, re, urllib.request
+          from xml.etree import ElementTree
+
+          API = 'https://api.github.com'
+          PATH = '/repos/Pickitup-oss/Pickitup-oss/contents/assets/public-record.svg'
+          def api(path, *, private=False, method='GET', data=None):
+              headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'TTUCKER-public-profile'}
+              if private:
+                  headers['Authorization'] = 'Bearer ' + os.environ['PROFILE_TOKEN']
+              req = urllib.request.Request(API + path, headers=headers, method=method,
+                  data=None if data is None else json.dumps(data).encode('utf-8'))
+              with urllib.request.urlopen(req, timeout=25) as response:
+                  return json.load(response)
+
+          # Only the unauthenticated, publicly visible user record is consulted.
+          public = api('/users/Pickitup-oss')
+          if public.get('login', '').lower() != 'pickitup-oss':
+              raise ValueError('Unexpected public account')
+          count = public.get('public_repos')
+          if type(count) is not int or count < 0:
+              raise ValueError('Invalid public count')
+
+          current = api(PATH + '?ref=main', private=True)
+          old = base64.b64decode(current['content']).decode('utf-8')
+          today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+          updated, n1 = re.subn(r'aria-label="[^"]*"', f'aria-label="{count} public repositories observed on {today}"', old, count=1)
+          updated, n2 = re.subn(r'(<text x="36" y="154"[^>]*>)[0-9]+(</text>)', lambda m: m[1]+str(count)+m[2], updated, count=1)
+          updated, n3 = re.subn(r'Observed [0-9]{4}-[0-9]{2}-[0-9]{2}', f'Observed {today}', updated, count=1)
+          if (n1, n2, n3) != (1, 1, 1):
+              raise ValueError('Unexpected SVG format; no write performed')
+          ElementTree.fromstring(updated)
+          if updated != old:
+              api(PATH, private=True, method='PUT', data={
+                  'message': 'Refresh public GitHub repository inventory',
+                  'content': base64.b64encode(updated.encode()).decode('ascii'),
+                  'sha': current['sha'], 'branch': 'main'})
+          print(f'Public repository count: {count}; observation: {today}')
+          PY
