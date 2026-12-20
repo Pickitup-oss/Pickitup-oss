@@ -30,6 +30,8 @@ jobs:
           PATH = '/repos/Pickitup-oss/Pickitup-oss/contents/assets/public-record.svg'
           def api(path, *, private=False, method='GET', data=None):
               headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'TTUCKER-public-profile'}
+              if data is not None:
+                  headers['Content-Type'] = 'application/json'
               if private:
                   headers['Authorization'] = 'Bearer ' + os.environ['PROFILE_TOKEN']
               req = urllib.request.Request(API + path, headers=headers, method=method,
